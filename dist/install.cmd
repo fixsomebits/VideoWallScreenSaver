@@ -25,6 +25,8 @@ if /i "%PROCESSOR_ARCHITECTURE%"=="x86" if not defined PROCESSOR_ARCHITEW6432 (
     echo ERROR: this screen saver needs a 64-bit Windows.
     goto :failed
 )
+call :closeopen
+if errorlevel 1 goto :failed
 
 fltmc >nul 2>&1
 if not errorlevel 1 (
@@ -57,12 +59,17 @@ if not exist "%VLCDIR%\libvlc.dll" (
     echo.
     echo Note: VLC media player ^(64-bit^) was not found. Webcam images work without it,
     echo       videos, streams and RTSP cameras need it: https://www.videolan.org/vlc/
+    set "NOVLC=1"
 )
 echo.
 echo Opening the Windows screen saver settings ...
+rem "start" does not wait until the dialog is closed.
 start "" control.exe desk.cpl,,@screensaver
-echo.
-pause
+rem Keep this window open only if there is something to read.
+if defined NOVLC (
+    echo.
+    pause
+)
 exit /b 0
 
 :elevated
@@ -75,13 +82,36 @@ if errorlevel 1 (
 exit /b 0
 
 :docopy
-rem Remove leftovers of earlier updates. A running copy (e.g. the preview in the settings)
+rem Remove leftovers of earlier updates. A copy that is still running (e.g. for another user)
 rem cannot be overwritten, but it can be renamed.
 del /f /q "%SYSDIR%\%NAME%.scr.*.old" >nul 2>&1
 if exist "%TARGET%" del /f /q "%TARGET%" >nul 2>&1
 if exist "%TARGET%" move /y "%TARGET%" "%TARGET%.%RANDOM%.old" >nul 2>&1
 copy /y "%SRC%" "%TARGET%" >nul
 exit /b %errorlevel%
+
+rem ---------------------------------------------------------------------------
+rem Closes the Windows screen saver settings and a running %NAME%
+rem (also its preview or settings window), after asking. Otherwise the file is in
+rem use, and the Windows dialog would show the old version and save old choices.
+rem Returns 1 if they are still open.
+rem ---------------------------------------------------------------------------
+:closeopen
+set "PSFIND=$n = $env:NAME + '.scr'; function GetOpen { Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $n -or ($_.Name -eq 'rundll32.exe' -and $_.CommandLine -match 'desk\.cpl.*(screensaver|,1\s*$)') } }"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "%PSFIND%; $p = @(GetOpen); if ($p.Count -eq 0) { exit 0 }; 'Still open:'; $p | ForEach-Object { if ($_.Name -eq 'rundll32.exe') { '  - Windows screen saver settings' } else { '  - ' + $env:NAME } } | Select-Object -Unique; exit 10" 2>nul
+if not "%errorlevel%"=="10" exit /b 0
+choice /c YN /m "Close and continue"
+if errorlevel 2 (
+    echo Cancelled. Nothing was changed.
+    exit /b 1
+)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "%PSFIND%; foreach ($i in 1..3) { $p = @(GetOpen | Sort-Object { $_.Name -eq 'rundll32.exe' }); if ($p.Count -eq 0) { exit 0 }; foreach ($x in $p) { $q = Get-Process -Id $x.ProcessId -ErrorAction SilentlyContinue; if ($q) { if ($q.CloseMainWindow()) { [void]$q.WaitForExit(2000) }; if (-not $q.HasExited) { Stop-Process -InputObject $q -Force -ErrorAction SilentlyContinue; [void]$q.WaitForExit(2000) } } }; Start-Sleep -Milliseconds 300 }; if (@(GetOpen).Count) { exit 10 }" >nul 2>&1
+if "%errorlevel%"=="10" (
+    echo ERROR: they could not be closed. Please close them and run this script again.
+    exit /b 1
+)
+echo.
+exit /b 0
 
 :failed
 echo.

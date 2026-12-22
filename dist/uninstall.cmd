@@ -13,6 +13,8 @@ if /i "%~1"=="/elevated" goto :elevated
 
 echo FixSomeBits VideoWallScreenSaver - uninstallation
 echo.
+call :closeopen
+if errorlevel 1 goto :failed
 
 rem 1. Deactivate it, but only if it is the active screen saver. Windows often stores the
 rem    path in 8.3 form (e.g. VIDEOW~1.SCR), so the long file name is resolved first.
@@ -85,6 +87,29 @@ del /f /q "%SYSDIR%\%NAME%.scr.*.old" >nul 2>&1
 del /f /q "%TARGET%" >nul 2>&1
 rem a running copy cannot be deleted - rename it, the .old file is removed next time
 if exist "%TARGET%" move /y "%TARGET%" "%TARGET%.%RANDOM%.old" >nul 2>&1
+exit /b 0
+
+rem ---------------------------------------------------------------------------
+rem Closes the Windows screen saver settings and a running %NAME%
+rem (also its preview or settings window), after asking. Otherwise the file is in
+rem use, and the Windows dialog would show the old version and save old choices.
+rem Returns 1 if they are still open.
+rem ---------------------------------------------------------------------------
+:closeopen
+set "PSFIND=$n = $env:NAME + '.scr'; function GetOpen { Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $n -or ($_.Name -eq 'rundll32.exe' -and $_.CommandLine -match 'desk\.cpl.*(screensaver|,1\s*$)') } }"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "%PSFIND%; $p = @(GetOpen); if ($p.Count -eq 0) { exit 0 }; 'Still open:'; $p | ForEach-Object { if ($_.Name -eq 'rundll32.exe') { '  - Windows screen saver settings' } else { '  - ' + $env:NAME } } | Select-Object -Unique; exit 10" 2>nul
+if not "%errorlevel%"=="10" exit /b 0
+choice /c YN /m "Close and continue"
+if errorlevel 2 (
+    echo Cancelled. Nothing was changed.
+    exit /b 1
+)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "%PSFIND%; foreach ($i in 1..3) { $p = @(GetOpen | Sort-Object { $_.Name -eq 'rundll32.exe' }); if ($p.Count -eq 0) { exit 0 }; foreach ($x in $p) { $q = Get-Process -Id $x.ProcessId -ErrorAction SilentlyContinue; if ($q) { if ($q.CloseMainWindow()) { [void]$q.WaitForExit(2000) }; if (-not $q.HasExited) { Stop-Process -InputObject $q -Force -ErrorAction SilentlyContinue; [void]$q.WaitForExit(2000) } } }; Start-Sleep -Milliseconds 300 }; if (@(GetOpen).Count) { exit 10 }" >nul 2>&1
+if "%errorlevel%"=="10" (
+    echo ERROR: they could not be closed. Please close them and run this script again.
+    exit /b 1
+)
+echo.
 exit /b 0
 
 :failed

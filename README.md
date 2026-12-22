@@ -47,6 +47,10 @@ If only a 32-bit VLC is found, the settings dialog says so and asks for the 64-b
    settings. It also tells you if the 64-bit VLC is missing.
 3. Click **Settings…** there to choose sources and the layout.
 
+If the Windows screen saver settings or VideoWallScreenSaver are still open, `install.cmd` and
+`uninstall.cmd` offer to close them first. Otherwise the file is in use and the open window would show
+the old version.
+
 Manual installation: copy `VideoWallScreenSaver.scr` to `C:\Windows\System32` and select
 **VideoWallScreenSaver** in *Settings → Personalization → Lock screen → Screen saver*.
 In the Windows list the screen saver is called **VideoWallScreenSaver**.
