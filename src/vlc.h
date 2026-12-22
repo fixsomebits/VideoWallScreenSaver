@@ -32,6 +32,7 @@ struct VlcApi {
     void                   (*libvlc_audio_set_mute)(libvlc_media_player_t*, int);
     void                   (*libvlc_video_set_mouse_input)(libvlc_media_player_t*, unsigned);
     void                   (*libvlc_video_set_key_input)(libvlc_media_player_t*, unsigned);
+    int                    (*libvlc_video_get_size)(libvlc_media_player_t*, unsigned, unsigned*, unsigned*); // optional
 };
 
 struct VlcInfo {

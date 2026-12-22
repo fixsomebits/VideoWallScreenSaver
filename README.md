@@ -14,7 +14,8 @@ grid of up to 16 tiles or with one large and several small tiles, on one or all 
   North America, volcanoes, Asia, South America, Antarctica, space & earth) and theme – see [docs/CAMERAS.md](docs/CAMERAS.md)
 - 11 layouts: automatic, 1 tile, 2 side by side, 2 × 2, 3 × 3, 4 × 4, one large tile with 3, 4, 5 or 7 small
   tiles around it, two large tiles with 3 small ones – all monitors or primary monitor only
-- Rotation with staggered switching, captions with name, image time stamp, LIVE indicator and optional clock
+- Rotation with staggered switching and smooth cross-fades between webcam images; captions with name, image
+  time stamp, LIVE indicator and optional clock
 - Unreachable sources are skipped and retried later (30 s, 60 s … up to 5 min); dropped streams reconnect
 - Settings dialog in German and English (automatic by system language) with a **preview** for every source
 - Credentials are stored **encrypted with Windows DPAPI** (per Windows user)
@@ -85,6 +86,9 @@ Built-in sources cannot be edited or removed, only enabled or disabled. *Edit…
   operators' terms of use. Webcam portals that use a player page with short-lived stream links (feratel, panomax,
   livespotting, earthcam, …) and YouTube streams cannot be used.
 - Captions are drawn below the picture; nothing is drawn on top of a running video.
+- When a tile switches, the previous picture stays until the next one is ready, so tiles do not go black while a
+  webcam image loads or a stream connects. Still images are cross-faded; videos and streams cannot be faded and
+  switch directly.
 
 ## Settings
 
@@ -95,6 +99,7 @@ Built-in sources cannot be edited or removed, only enabled or disabled. *Edit…
 | Switch after | seconds until a tile shows the next source (only if there are more sources than tiles) |
 | Order | random or sequential |
 | Captions / clock | caption bar with name, time stamp of the image, LIVE indicator, optional clock |
+| Cross-fade still images | on (default): a new webcam image fades in smoothly over the previous one (about 0.8 s), both when an image is refreshed and when the tile switches to another image source; off: the new image replaces the old one at once |
 | Audio | muted, or audio of the first video tile |
 | Max. length of local videos | 0 = play completely |
 | Random start position | local videos longer than one minute start at a random position |

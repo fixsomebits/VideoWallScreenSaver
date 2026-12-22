@@ -173,6 +173,7 @@ bool VlcLoad(const std::wstring& manualPath)
     ok &= Bind(m, g_vlc.libvlc_media_player_get_length, "libvlc_media_player_get_length");
     ok &= Bind(m, g_vlc.libvlc_media_player_set_position, "libvlc_media_player_set_position");
     ok &= Bind(m, g_vlc.libvlc_audio_set_mute, "libvlc_audio_set_mute");
+    Bind(m, g_vlc.libvlc_video_get_size, "libvlc_video_get_size");   // optional
     ok &= Bind(m, g_vlc.libvlc_video_set_mouse_input, "libvlc_video_set_mouse_input");
     ok &= Bind(m, g_vlc.libvlc_video_set_key_input, "libvlc_video_set_key_input");
     if (!ok) {

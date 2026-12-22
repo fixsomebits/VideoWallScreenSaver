@@ -77,3 +77,4 @@
 #define IDC_G_VLCSTATUS     1225
 #define IDC_G_LANGNOTE      1226
 #define IDC_G_LAYOUTPREV    1227
+#define IDC_G_CROSSFADE     1228

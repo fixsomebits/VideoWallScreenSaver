@@ -192,6 +192,7 @@ void LoadConfig()
     g_settings.order       = Clamp(IniGetInt(S, L"Order", 0), 0, 1);
     g_settings.captions    = IniGetInt(S, L"Captions", 1) != 0;
     g_settings.clock       = IniGetInt(S, L"Clock", 0) != 0;
+    g_settings.crossfade   = IniGetInt(S, L"Crossfade", 1) != 0;
     g_settings.audio       = Clamp(IniGetInt(S, L"Audio", 0), 0, 1);
     g_settings.maxVideoSec = Clamp(IniGetInt(S, L"MaxVideoSeconds", 300), 0, 86400);
     g_settings.randomStart = IniGetInt(S, L"RandomStart", 1) != 0;
@@ -249,6 +250,7 @@ void SaveConfig()
     IniSetInt(S, L"Order", g_settings.order);
     IniSetInt(S, L"Captions", g_settings.captions);
     IniSetInt(S, L"Clock", g_settings.clock);
+    IniSetInt(S, L"Crossfade", g_settings.crossfade);
     IniSetInt(S, L"Audio", g_settings.audio);
     IniSetInt(S, L"MaxVideoSeconds", g_settings.maxVideoSec);
     IniSetInt(S, L"RandomStart", g_settings.randomStart);

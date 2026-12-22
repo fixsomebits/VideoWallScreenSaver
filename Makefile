@@ -7,7 +7,7 @@ SRC      = src/main.cpp src/config.cpp src/lang.cpp src/vlc.cpp src/image.cpp sr
 CXXFLAGS = -O2 -std=c++17 -municode -DUNICODE -D_UNICODE -Wall -Wno-unknown-pragmas -Wno-cast-function-type
 LDFLAGS  = -municode -mwindows -static -static-libgcc -static-libstdc++ -s
 LIBS     = -lcomctl32 -lwinhttp -lole32 -lwindowscodecs -lcrypt32 -lshell32 -lshlwapi -lgdi32 -luser32 \
-           -ladvapi32 -luuid -lversion -lcomdlg32
+           -ladvapi32 -lmsimg32 -luuid -lversion -lcomdlg32
 
 all: x64
 

@@ -369,6 +369,7 @@ static INT_PTR CALLBACK SettingsDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
         SetText(dlg, IDC_G_ORDERLBL, Tr(S_SET_ORDER));
         SetText(dlg, IDC_G_CAPTIONS, Tr(S_SET_CAPTIONS));
         SetText(dlg, IDC_G_CLOCK, Tr(S_SET_CLOCK));
+        SetText(dlg, IDC_G_CROSSFADE, Tr(S_SET_CROSSFADE));
         SetText(dlg, IDC_G_AUDIOLBL, Tr(S_SET_AUDIO));
         SetText(dlg, IDC_G_MAXVIDLBL, Tr(S_SET_MAXVIDEO));
         SetText(dlg, IDC_G_RNDSTART, Tr(S_SET_RNDSTART));
@@ -397,6 +398,7 @@ static INT_PTR CALLBACK SettingsDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
         SetDlgItemInt(dlg, IDC_G_CACHE, st->cacheMs, FALSE);
         Check(dlg, IDC_G_CAPTIONS, st->captions);
         Check(dlg, IDC_G_CLOCK, st->clock);
+        Check(dlg, IDC_G_CROSSFADE, st->crossfade);
         Check(dlg, IDC_G_RNDSTART, st->randomStart);
         Check(dlg, IDC_G_LOG, st->log);
         SetText(dlg, IDC_G_VLCPATH, st->vlcPath);
@@ -429,6 +431,7 @@ static INT_PTR CALLBACK SettingsDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
             st->cacheMs = GetInt(dlg, IDC_G_CACHE, 1000, 100, 10000);
             st->captions = Checked(dlg, IDC_G_CAPTIONS);
             st->clock = Checked(dlg, IDC_G_CLOCK);
+            st->crossfade = Checked(dlg, IDC_G_CROSSFADE);
             st->randomStart = Checked(dlg, IDC_G_RNDSTART);
             st->log = Checked(dlg, IDC_G_LOG);
             st->vlcPath = GetText(dlg, IDC_G_VLCPATH);

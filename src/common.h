@@ -22,7 +22,7 @@
 
 #define APP_NAME     L"VideoWallScreenSaver"              // file, folder and data names
 #define APP_DISPLAY  L"FixSomeBits VideoWallScreenSaver"  // shown by Windows and in dialogs
-#define APP_VERSION  L"1.5.3"
+#define APP_VERSION  L"1.5.4"
 #define APP_URL      L"https://github.com/fixsomebits/VideoWallScreenSaver"
 #define APP_URL_SHORT L"github.com/fixsomebits/VideoWallScreenSaver"
 #define VLC_URL      L"https://www.videolan.org/vlc/"
@@ -86,6 +86,7 @@ struct Settings {
     int order = 0;         // 0 = random, 1 = sequential
     bool captions = true;
     bool clock = false;
+    bool crossfade = true; // fade still images into each other
     int audio = 0;         // 0 = mute, 1 = audio of first video tile
     int maxVideoSec = 300; // 0 = play local videos completely
     bool randomStart = true;

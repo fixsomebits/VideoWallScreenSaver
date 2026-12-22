@@ -57,6 +57,7 @@ struct Tile {
     DWORD openAt = 0, playStart = 0, lastProgress = 0;
     int64_t lastTime = -1;
     bool positioned = false;
+    bool videoShown = false;    // the video window is shown once the stream really plays
     int retries = 0;
     DWORD restartAt = 0;
     std::wstring fileName;
@@ -64,7 +65,21 @@ struct Tile {
     StrId status = S__COUNT;    // S__COUNT = no status text
     bool noMore = false;
     std::wstring failedName;    // shown while no source is available after a failure
+    // transition: the previous content stays until the next content is ready - a still image
+    // (faded out afterwards) or a playing video (hidden as soon as the new content is visible)
+    HBITMAP fromBmp = nullptr;
+    libvlc_media_player_t* oldMp = nullptr;
+    HWND oldVideo = nullptr;
+    DWORD holdUntil = 0;        // safety limit for holding the previous content
+    int fbw = 0, fbh = 0;
+    DWORD fadeStart = 0;        // 0 = holding (new content not ready yet), else fading
+    std::wstring holdName;      // caption of the held image
+    bool holdHasTime = false;
+    SYSTEMTIME holdTime{};
 };
+
+static const DWORD kFadeMs = 800;
+static const UINT_PTR kFadeTimer = 2;
 
 struct Monitor {
     HWND hwnd = nullptr;
@@ -227,6 +242,85 @@ static void SetStatus(Tile* t, StrId s)
 }
 
 // ---------------------------------------------------------------------------
+// Transitions between still images
+// ---------------------------------------------------------------------------
+static void DropOldVideo(Tile* t)
+{
+    if (t->oldVideo) ShowWindow(t->oldVideo, SW_HIDE);
+    if ((t->oldMp || t->oldVideo) && !g_quitting) Reap(t->oldMp, t->oldVideo);
+    t->oldMp = nullptr;
+    t->oldVideo = nullptr;
+}
+
+static void DropFrom(Tile* t)
+{
+    if (t->fromBmp) { DeleteObject(t->fromBmp); t->fromBmp = nullptr; }
+    t->fbw = t->fbh = 0;
+    if (t->fadeStart && t->hwnd) KillTimer(t->hwnd, kFadeTimer);
+    t->fadeStart = 0;
+}
+
+// Ends any transition at once.
+static void EndHold(Tile* t)
+{
+    DropOldVideo(t);
+    DropFrom(t);
+    t->holdName.clear();
+    t->holdHasTime = false;
+    t->holdUntil = 0;
+}
+
+// Keeps the current content (with its caption) on screen while the next content loads.
+static void HoldCurrent(Tile* t)
+{
+    if (g_quitting || t->rs < 0) return;
+    bool image = t->bmp != nullptr;
+    bool video = t->mp && t->video && t->videoShown;
+    if (!image && !video) return;   // nothing visible - keep a hold that may already exist
+    EndHold(t);
+    const Source* s = g_rs[t->rs].src;
+    t->holdName = s->name;
+    if (image) {
+        t->fromBmp = t->bmp;
+        t->fbw = t->bw;
+        t->fbh = t->bh;
+        t->holdHasTime = t->hasTime;
+        t->holdTime = t->imgTime;
+        t->bmp = nullptr;
+        t->bw = t->bh = 0;
+    } else {
+        if (!t->fileName.empty()) t->holdName += L" – " + t->fileName;
+        t->oldMp = t->mp;
+        t->oldVideo = t->video;
+        t->mp = nullptr;
+        t->video = nullptr;
+        t->videoShown = false;
+    }
+    t->holdUntil = GetTickCount() + 20000;
+    if (t->holdUntil == 0) t->holdUntil = 1;
+}
+
+// The new content is visible: fade from a held image to a new image, otherwise switch at once.
+static void ContentReady(Tile* t, bool newIsImage)
+{
+    DropOldVideo(t);
+    t->holdUntil = 0;
+    t->holdName.clear();
+    t->holdHasTime = false;
+    if (!t->fromBmp) return;
+    if (!newIsImage || !g_settings.crossfade || g_quitting || !t->hwnd) { DropFrom(t); return; }
+    t->fadeStart = GetTickCount();
+    if (t->fadeStart == 0) t->fadeStart = 1;
+    SetTimer(t->hwnd, kFadeTimer, 30, nullptr);
+}
+
+static void FadeTimer(Tile* t)
+{
+    if (!t->fadeStart || GetTickCount() - t->fadeStart >= kFadeMs) DropFrom(t);
+    InvalidateRect(t->hwnd, nullptr, FALSE);
+}
+
+// ---------------------------------------------------------------------------
 // Tile content
 // ---------------------------------------------------------------------------
 static void ReleaseContent(Tile* t)
@@ -245,6 +339,7 @@ static void ReleaseContent(Tile* t)
         t->video = nullptr;
     }
     t->fileName.clear();
+    t->videoShown = false;
     t->retries = 0;
     t->restartAt = 0;
     t->status = S__COUNT;
@@ -262,7 +357,7 @@ static void StartFetch(Tile* t)
     UINT serial = t->serial;
     HWND hwnd = t->hwnd;
     t->fetching = true;
-    if (!t->bmp) SetStatus(t, S_LOADING);
+    if (!t->bmp && !t->fromBmp) SetStatus(t, S_LOADING);
     Log(L"Fetch %s", url.c_str());
     std::thread([url, etag, lm, w, h, serial, hwnd] {
         WaitForSingleObject(g_fetchSem, INFINITE);
@@ -289,7 +384,11 @@ static void OnImage(Tile* t, UINT serial, ImageResult* res)
         t->failCount = 0;
         r.failures = 0;
         if (!res->notModified && res->bmp) {
-            if (t->bmp) DeleteObject(t->bmp);
+            if (t->bmp) {
+                if (g_settings.crossfade) HoldCurrent(t);   // refresh of the same source: fade
+                else DeleteObject(t->bmp);
+                t->bmp = nullptr;
+            }
             t->bmp = res->bmp;
             res->bmp = nullptr;
             t->bw = res->width;
@@ -301,6 +400,7 @@ static void OnImage(Tile* t, UINT serial, ImageResult* res)
         int iv = std::max(10, r.src->interval);
         t->nextFetch = now + (DWORD)iv * 1000;
         t->status = S__COUNT;
+        if (t->bmp && (t->fromBmp || t->oldMp)) ContentReady(t, true);
         InvalidateRect(t->hwnd, nullptr, FALSE);
     } else {
         Log(L"Image error %s: %s", r.src->url.c_str(), res->error.c_str());
@@ -358,7 +458,9 @@ static bool StartVideo(Tile* t)
     if (!withAudio) g_vlc.libvlc_media_add_option(media, ":no-audio");
 
     RECT rc = ContentRect(t);
-    t->video = CreateWindowExW(0, kVideoClass, L"", WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS,
+    // created hidden: shown by TickVideo() when the stream really plays, until then the tile keeps
+    // the previous image or shows the source name with "Connecting..."
+    t->video = CreateWindowExW(0, kVideoClass, L"", WS_CHILD | WS_DISABLED | WS_CLIPSIBLINGS,
                                rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, t->hwnd, nullptr, g_hInst, nullptr);
     t->mp = g_vlc.libvlc_media_player_new(g_vlcInstance);
     if (!t->mp) {
@@ -380,15 +482,17 @@ static bool StartVideo(Tile* t)
     t->lastProgress = now;
     t->lastTime = -1;
     t->positioned = false;
+    t->videoShown = false;
     t->status = S_CONNECTING;
     InvalidateRect(t->hwnd, nullptr, FALSE);
     return true;
 }
 
-static void RestartVideo(Tile* t)
+static void RestartVideo(Tile* t, bool keepPicture = false)
 {
+    if (keepPicture) HoldCurrent(t);   // next local file: the current video stays until the next one plays
     if (t->video) ShowWindow(t->video, SW_HIDE);
-    Reap(t->mp, t->video);
+    if (t->mp || t->video) Reap(t->mp, t->video);
     t->mp = nullptr;
     t->video = nullptr;
     if (!StartVideo(t)) FailSource(t, L"restart");
@@ -396,6 +500,8 @@ static void RestartVideo(Tile* t)
 
 static void ShowSource(Tile* t, int idx)
 {
+    HoldCurrent(t);           // the previous content stays until the next content is ready
+    if (idx < 0) EndHold(t);
     ReleaseContent(t);
     t->rs = idx;
     t->noMore = false;
@@ -458,7 +564,7 @@ static void NextVideoOrSource(Tile* t)
 {
     // Local videos: when other sources are waiting, rotate; otherwise play the next file of the folder.
     if (g_switching) AssignNext(t);
-    else RestartVideo(t);
+    else RestartVideo(t, true);
 }
 
 static void TickVideo(Tile* t, DWORD now)
@@ -487,6 +593,16 @@ static void TickVideo(Tile* t, DWORD now)
             if (++t->retries > 3) { FailSource(t, L"stalled"); return; }
             RestartVideo(t);
             return;
+        }
+        // show the video window once the first picture is there (or after 3 s at the latest)
+        unsigned vw = 0, vh = 0;
+        bool picture = tm > 0 && (!g_vlc.libvlc_video_get_size ||
+                                  (g_vlc.libvlc_video_get_size(t->mp, 0, &vw, &vh) == 0 && vw > 0));
+        if (!t->videoShown && (picture || now - t->playStart >= 3000)) {
+            if (t->video) ShowWindow(t->video, SW_SHOWNA);
+            t->videoShown = true;
+            ContentReady(t, false);
+            InvalidateRect(t->hwnd, nullptr, FALSE);
         }
         SetStatus(t, s->type == SourceType::Local ? S__COUNT : S_LIVE);
         if (s->type == SourceType::Local) {
@@ -548,6 +664,10 @@ static void Tick()
     g_switching = UsableCount() > (int)g_tiles.size();
 
     for (Tile* t : g_tiles) {
+        if (t->holdUntil && !t->fadeStart && (int)(now - t->holdUntil) >= 0) {
+            EndHold(t);
+            InvalidateRect(t->hwnd, nullptr, FALSE);
+        }
         if (t->rs < 0) {
             if ((int)(now - t->retryPickAt) >= 0) {
                 int idx = PickNext(t);
@@ -589,7 +709,9 @@ static void DrawCaption(HDC dc, const RECT& rcTile, Tile* t)
     HBRUSH b = CreateSolidBrush(RGB(24, 24, 26));
     FillRect(dc, &bar, b);
     DeleteObject(b);
-    if (t->rs < 0 && !t->noMore) return;
+    // while the previous image is held, its caption stays as well
+    bool hold = !t->holdName.empty() && !t->bmp && !(t->mp && t->videoShown);
+    if (t->rs < 0 && !t->noMore && !hold) return;
     SelectObject(dc, g_fontCaption);
     SetBkMode(dc, TRANSPARENT);
     int pad = g_captionH / 3;
@@ -602,7 +724,19 @@ static void DrawCaption(HDC dc, const RECT& rcTile, Tile* t)
         GetLocalTime(&lt);
         segs.push_back({ Fmt(L"%02d:%02d", lt.wHour, lt.wMinute), RGB(200, 200, 200), false });
     }
-    if (t->noMore && !t->failedName.empty()) segs.push_back({ Tr(S_UNREACHABLE), RGB(170, 170, 170), false });
+    bool hasTime = hold ? t->holdHasTime : t->hasTime;
+    const SYSTEMTIME& imgTime = hold ? t->holdTime : t->imgTime;
+    if (hold) {
+        if (hasTime) {
+            SYSTEMTIME lt;
+            GetLocalTime(&lt);
+            std::wstring ts = (lt.wDay != imgTime.wDay || lt.wMonth != imgTime.wMonth)
+                ? Fmt(L"%02d.%02d. %02d:%02d", imgTime.wDay, imgTime.wMonth, imgTime.wHour, imgTime.wMinute)
+                : Fmt(L"%02d:%02d", imgTime.wHour, imgTime.wMinute);
+            segs.push_back({ Fmt(Tr(S_ASOF), ts.c_str()), RGB(170, 170, 170), false });
+        }
+    }
+    else if (t->noMore && !t->failedName.empty()) segs.push_back({ Tr(S_UNREACHABLE), RGB(170, 170, 170), false });
     else if (t->status == S_LIVE) segs.push_back({ Tr(S_LIVE), RGB(235, 70, 60), true });
     else if (t->status != S__COUNT) segs.push_back({ Tr(t->status), RGB(170, 170, 170), false });
     else if (t->hasTime) {
@@ -637,7 +771,8 @@ static void DrawCaption(HDC dc, const RECT& rcTile, Tile* t)
         x -= g_captionH / 2;
     }
     std::wstring left;
-    if (t->noMore) left = t->failedName.empty() ? std::wstring(Tr(S_NO_MORE)) : t->failedName;
+    if (hold) left = t->holdName;
+    else if (t->noMore) left = t->failedName.empty() ? std::wstring(Tr(S_NO_MORE)) : t->failedName;
     else {
         left = g_rs[t->rs].src->name;
         if (!t->fileName.empty()) left += L" – " + t->fileName;
@@ -647,6 +782,27 @@ static void DrawCaption(HDC dc, const RECT& rcTile, Tile* t)
     lr.right = x - g_captionH / 2;
     SetTextColor(dc, RGB(235, 235, 235));
     DrawTextW(dc, left.c_str(), -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+}
+
+// Draws a decoded image centred in rc (black bars are left as they are).
+static void DrawImageFit(HDC dst, HDC tmp, const RECT& rc, HBITMAP bmp, int bw, int bh)
+{
+    int cw = rc.right - rc.left, ch = rc.bottom - rc.top;
+    int dw = bw, dh = bh;
+    if (dw > cw || dh > ch) {   // window smaller than the decoded image (e.g. preview resized)
+        double sc = std::min((double)cw / dw, (double)ch / dh);
+        dw = (int)(dw * sc); dh = (int)(dh * sc);
+    }
+    int x = rc.left + (cw - dw) / 2, y = rc.top + (ch - dh) / 2;
+    HGDIOBJ ob = SelectObject(tmp, bmp);
+    if (dw == bw && dh == bh) {
+        BitBlt(dst, x, y, dw, dh, tmp, 0, 0, SRCCOPY);
+    } else {
+        SetStretchBltMode(dst, HALFTONE);
+        SetBrushOrgEx(dst, 0, 0, nullptr);
+        StretchBlt(dst, x, y, dw, dh, tmp, 0, 0, bw, bh, SRCCOPY);
+    }
+    SelectObject(tmp, ob);
 }
 
 static void PaintTile(HWND hwnd, Tile* t)
@@ -661,22 +817,31 @@ static void PaintTile(HWND hwnd, Tile* t)
     HGDIOBJ old = SelectObject(mem, mb);
     FillRect(mem, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
     RECT content = ContentRect(t);
-    if (t->bmp) {
-        int cw = content.right - content.left, ch = content.bottom - content.top;
-        int dw = t->bw, dh = t->bh;
-        if (dw > cw || dh > ch) {   // window smaller than the decoded image (e.g. preview resized)
-            double sc = std::min((double)cw / dw, (double)ch / dh);
-            dw = (int)(dw * sc); dh = (int)(dh * sc);
-        }
-        int x = content.left + (cw - dw) / 2, y = content.top + (ch - dh) / 2;
-        HDC bdc = CreateCompatibleDC(dc);
-        HGDIOBJ ob = SelectObject(bdc, t->bmp);
-        SetStretchBltMode(mem, HALFTONE);
-        SetBrushOrgEx(mem, 0, 0, nullptr);
-        StretchBlt(mem, x, y, dw, dh, bdc, 0, 0, t->bw, t->bh, SRCCOPY);
-        SelectObject(bdc, ob);
-        DeleteDC(bdc);
-    } else if (!t->mp) {
+    HDC bdc = CreateCompatibleDC(dc);
+    if (t->bmp && t->fromBmp && t->fadeStart) {
+        // cross-fade: old frame first, then the new frame on top with rising opacity
+        DWORD el = GetTickCount() - t->fadeStart;
+        double a = std::min(1.0, (double)el / kFadeMs);
+        a = a * a * (3.0 - 2.0 * a);   // smoothstep
+        int cw = std::max(1, (int)(content.right - content.left)), ch = std::max(1, (int)(content.bottom - content.top));
+        DrawImageFit(mem, bdc, content, t->fromBmp, t->fbw, t->fbh);
+        HDC fdc = CreateCompatibleDC(dc);
+        HBITMAP fb = CreateCompatibleBitmap(dc, cw, ch);
+        HGDIOBJ ofb = SelectObject(fdc, fb);
+        RECT fr{ 0, 0, cw, ch };
+        FillRect(fdc, &fr, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        DrawImageFit(fdc, bdc, fr, t->bmp, t->bw, t->bh);
+        BLENDFUNCTION bf{ AC_SRC_OVER, 0, (BYTE)std::lround(a * 255.0), 0 };
+        AlphaBlend(mem, content.left, content.top, cw, ch, fdc, 0, 0, cw, ch, bf);
+        SelectObject(fdc, ofb);
+        DeleteObject(fb);
+        DeleteDC(fdc);
+    } else if (t->bmp) {
+        DrawImageFit(mem, bdc, content, t->bmp, t->bw, t->bh);
+    } else if (t->fromBmp && !(t->mp && t->videoShown)) {
+        // previous image held while the next source is loading / connecting
+        DrawImageFit(mem, bdc, content, t->fromBmp, t->fbw, t->fbh);
+    } else if (!t->mp || !t->videoShown) {
         // placeholder text
         std::wstring txt;
         if (t->noMore) txt = t->failedName.empty() ? std::wstring(Tr(S_NO_MORE)) : t->failedName + L"\n" + Tr(S_UNREACHABLE);
@@ -694,6 +859,7 @@ static void PaintTile(HWND hwnd, Tile* t)
         tr.top += (tr.bottom - tr.top - th) / 2;
         DrawTextW(mem, txt.c_str(), -1, &tr, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
     }
+    DeleteDC(bdc);
     if (g_settings.captions) DrawCaption(mem, rc, t);
     BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
     SelectObject(mem, old);
@@ -727,6 +893,9 @@ static LRESULT CALLBACK TileProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_SETCURSOR:
         if (g_saverMode) { SetCursor(nullptr); return TRUE; }
+        break;
+    case WM_TIMER:
+        if (t && wp == kFadeTimer) { FadeTimer(t); return 0; }
         break;
     case WM_APP_IMAGE:
         if (t) OnImage(t, (UINT)wp, (ImageResult*)lp);
@@ -1228,6 +1397,7 @@ void ShowSourcePreview(HWND owner, const Source& srcIn)
     ShowWindow(wnd, SW_HIDE);
     EnableWindow(owner, TRUE);
     SetForegroundWindow(owner);
+    EndHold(t);
     ReleaseContent(t);
     // let the reaper stop the player before the window goes away (max. 5 s)
     DWORD until = GetTickCount() + 5000;

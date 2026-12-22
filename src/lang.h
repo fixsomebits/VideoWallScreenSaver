@@ -114,6 +114,7 @@
     X(S_ORD_RANDOM,     L"Zufällig",                              L"Random") \
     X(S_ORD_SEQ,        L"Der Reihe nach",                        L"Sequential") \
     X(S_SET_CAPTIONS,   L"Beschriftung anzeigen (Name, Stand)",   L"Show captions (name, time stamp)") \
+    X(S_SET_CROSSFADE,  L"Bilder weich überblenden",             L"Cross-fade still images") \
     X(S_SET_CLOCK,      L"Uhrzeit in der Beschriftung",           L"Show clock in caption") \
     X(S_SET_AUDIO,      L"Ton:",                                  L"Audio:") \
     X(S_AUD_MUTE,       L"Stumm",                                 L"Muted") \
