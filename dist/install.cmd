@@ -63,8 +63,9 @@ if not exist "%VLCDIR%\libvlc.dll" (
 )
 echo.
 echo Opening the Windows screen saver settings ...
-rem "start" does not wait until the dialog is closed.
-start "" control.exe desk.cpl,,@screensaver
+rem "start" does not wait until the dialog is closed. /d: otherwise the dialog would keep
+rem this folder in use (as its working directory), so that it could not be deleted.
+start "" /d "%SystemRoot%" control.exe desk.cpl,,@screensaver
 rem Keep this window open only if there is something to read.
 if defined NOVLC (
     echo.
