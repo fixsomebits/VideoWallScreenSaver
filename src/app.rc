@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// VideoWallScreenSaver - Copyright (c) 2026 Markus Debus
+#pragma code_page(65001)
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+#define VER_FILEVERSION      1,5,3,0
+#define VER_FILEVERSION_STR  "1.5.3.0"
+
+IDI_APP ICON "../res/app.ico"
+1 RT_MANIFEST "app.manifest"
+
+STRINGTABLE
+BEGIN
+    IDS_DESCRIPTION "VideoWallScreenSaver"
+END
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION VER_FILEVERSION
+ PRODUCTVERSION VER_FILEVERSION
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "fixsomebits"
+            VALUE "FileDescription", "FixSomeBits VideoWallScreenSaver - Screen saver for local videos, webcams and RTSP cameras"
+            VALUE "FileVersion", VER_FILEVERSION_STR
+            VALUE "InternalName", "VideoWallScreenSaver"
+            VALUE "LegalCopyright", "(c) 2026 Markus Debus"
+            VALUE "OriginalFilename", "VideoWallScreenSaver.scr"
+            VALUE "ProductName", "FixSomeBits VideoWallScreenSaver"
+            VALUE "ProductVersion", VER_FILEVERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
+IDD_MAIN DIALOGEX 0, 0, 470, 304
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CAPTION "FixSomeBits VideoWallScreenSaver"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "VLC", IDC_VLCSTATUS, 7, 7, 335, 30
+    PUSHBUTTON      "Download VLC", IDC_DOWNLOAD, 350, 6, 113, 14
+    PUSHBUTTON      "Settings...", IDC_SETTINGS, 350, 23, 113, 14
+    LTEXT           "Theme:", IDC_FILTERLBL, 7, 46, 32, 10
+    COMBOBOX        IDC_FILTER, 40, 44, 130, 160, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_COUNT, 180, 46, 200, 10
+    CONTROL         "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 60, 390, 192
+    PUSHBUTTON      "Add...", IDC_ADD, 403, 60, 60, 14
+    PUSHBUTTON      "Edit...", IDC_EDIT, 403, 78, 60, 14
+    PUSHBUTTON      "Remove", IDC_DELETE, 403, 96, 60, 14
+    PUSHBUTTON      "Preview", IDC_PREVIEW, 403, 120, 60, 14
+    PUSHBUTTON      "All on", IDC_ALLON, 403, 144, 60, 14
+    PUSHBUTTON      "All off", IDC_ALLOFF, 403, 162, 60, 14
+    PUSHBUTTON      "Group on/off", IDC_GROUP, 403, 180, 60, 14
+    PUSHBUTTON      "Website", IDC_WEB, 403, 204, 60, 14
+    CONTROL         "", IDC_INFO, "SysLink", WS_TABSTOP, 7, 258, 335, 20
+    LTEXT           "", IDC_WARRANTY, 7, 280, 335, 18
+    DEFPUSHBUTTON   "OK", IDOK, 349, 282, 55, 15
+    PUSHBUTTON      "Cancel", IDCANCEL, 408, 282, 55, 15
+END
+
+IDD_SOURCE DIALOGEX 0, 0, 310, 240
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Source"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "Name:", IDC_S_NAMELBL, 7, 9, 80, 10
+    EDITTEXT        IDC_S_NAME, 90, 7, 213, 13, ES_AUTOHSCROLL
+    LTEXT           "Type:", IDC_S_TYPELBL, 7, 27, 80, 10
+    COMBOBOX        IDC_S_TYPE, 90, 25, 213, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Address:", IDC_S_URLLBL, 7, 45, 80, 10
+    EDITTEXT        IDC_S_URL, 90, 43, 213, 13, ES_AUTOHSCROLL
+    PUSHBUTTON      "Folder...", IDC_S_FOLDER, 90, 59, 60, 13
+    PUSHBUTTON      "File...", IDC_S_FILE, 154, 59, 60, 13
+    LTEXT           "Theme:", IDC_S_THEMELBL, 7, 80, 80, 10
+    COMBOBOX        IDC_S_THEME, 90, 78, 120, 140, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Refresh (sec.):", IDC_S_INTLBL, 7, 98, 80, 10
+    EDITTEXT        IDC_S_INTERVAL, 90, 96, 45, 13, ES_NUMBER
+    LTEXT           "User:", IDC_S_USERLBL, 7, 116, 80, 10
+    EDITTEXT        IDC_S_USER, 90, 114, 120, 13, ES_AUTOHSCROLL
+    LTEXT           "Password:", IDC_S_PASSLBL, 7, 134, 80, 10
+    EDITTEXT        IDC_S_PASS, 90, 132, 120, 13, ES_AUTOHSCROLL | ES_PASSWORD
+    AUTOCHECKBOX    "RTSP over TCP", IDC_S_TCP, 90, 150, 213, 10
+    AUTOCHECKBOX    "Include subfolders", IDC_S_RECURSIVE, 90, 150, 213, 10
+    LTEXT           "", IDC_S_HINT, 7, 182, 296, 32
+    DEFPUSHBUTTON   "OK", IDOK, 192, 219, 53, 15
+    PUSHBUTTON      "Cancel", IDCANCEL, 250, 219, 53, 15
+END
+
+IDD_SETTINGS DIALOGEX 0, 0, 380, 312
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Settings"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "Layout:", IDC_G_LAYOUTLBL, 7, 9, 140, 10
+    COMBOBOX        IDC_G_LAYOUT, 150, 7, 153, 180, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "", IDC_G_LAYOUTPREV, "Static", SS_OWNERDRAW, 310, 7, 63, 36
+    LTEXT           "Monitors:", IDC_G_MONLBL, 7, 27, 140, 10
+    COMBOBOX        IDC_G_MONITORS, 150, 25, 153, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Switch after:", IDC_G_SWITCHLBL, 7, 45, 140, 10
+    EDITTEXT        IDC_G_SWITCH, 150, 43, 45, 13, ES_NUMBER
+    LTEXT           "Order:", IDC_G_ORDERLBL, 7, 63, 140, 10
+    COMBOBOX        IDC_G_ORDER, 150, 61, 153, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX    "Captions", IDC_G_CAPTIONS, 7, 81, 296, 10
+    AUTOCHECKBOX    "Clock", IDC_G_CLOCK, 7, 94, 296, 10
+    LTEXT           "Audio:", IDC_G_AUDIOLBL, 7, 111, 140, 10
+    COMBOBOX        IDC_G_AUDIO, 150, 109, 153, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Max. video length:", IDC_G_MAXVIDLBL, 7, 129, 190, 10
+    EDITTEXT        IDC_G_MAXVIDEO, 200, 127, 45, 13, ES_NUMBER
+    AUTOCHECKBOX    "Random start", IDC_G_RNDSTART, 7, 145, 296, 10
+    LTEXT           "Network buffer:", IDC_G_CACHELBL, 7, 162, 140, 10
+    EDITTEXT        IDC_G_CACHE, 150, 160, 45, 13, ES_NUMBER
+    LTEXT           "Language:", IDC_G_LANGLBL, 7, 180, 140, 10
+    COMBOBOX        IDC_G_LANG, 150, 178, 100, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_G_LANGNOTE, 7, 194, 366, 10
+    AUTOCHECKBOX    "Log file", IDC_G_LOG, 7, 210, 180, 10
+    PUSHBUTTON      "Open folder", IDC_G_OPENLOG, 280, 208, 93, 13
+    LTEXT           "VLC folder:", IDC_G_VLCLBL, 7, 228, 366, 10
+    EDITTEXT        IDC_G_VLCPATH, 7, 240, 298, 13, ES_AUTOHSCROLL
+    PUSHBUTTON      "Browse...", IDC_G_BROWSE, 310, 240, 63, 13
+    LTEXT           "", IDC_G_VLCSTATUS, 7, 257, 366, 30
+    DEFPUSHBUTTON   "OK", IDOK, 262, 291, 53, 15
+    PUSHBUTTON      "Cancel", IDCANCEL, 320, 291, 53, 15
+END
