@@ -23,6 +23,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR cmdLine, int)
     LoadConfig();
     LangInit(g_settings.language);
     LogInit();
+    for (const Source& s : g_sources)
+        if (s.cryptFailed)
+            Log(L"Credentials of \"%s\" could not be decrypted (other user or PC?) - please enter them again",
+                s.name.c_str());
 
     const wchar_t* p = cmdLine ? cmdLine : L"";
     while (*p == L' ' || *p == L'\t') ++p;

@@ -31,6 +31,17 @@ static std::wstring GetText(HWND dlg, int id)
     return s.substr(p);
 }
 
+// without trimming (passwords may start or end with spaces)
+static std::wstring GetTextRaw(HWND dlg, int id)
+{
+    HWND h = GetDlgItem(dlg, id);
+    int n = GetWindowTextLengthW(h);
+    std::wstring s(n + 1, L'\0');
+    GetWindowTextW(h, &s[0], n + 1);
+    s.resize(n);
+    return s;
+}
+
 static void SetText(HWND dlg, int id, const std::wstring& s) { SetDlgItemTextW(dlg, id, s.c_str()); }
 
 static int GetInt(HWND dlg, int id, int def, int lo, int hi)
@@ -263,8 +274,12 @@ static INT_PTR CALLBACK SourceDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         Check(dlg, IDC_S_RECURSIVE, s->recursive);
         SendDlgItemMessageW(dlg, IDC_S_URL, EM_SETLIMITTEXT, 2048, 0);
         UpdateSourceUi(dlg, true);
+        if (s->cryptFailed) PostMessageW(dlg, WM_APP + 7, 0, 0);   // hint once the dialog is visible
         return TRUE;
     }
+    case WM_APP + 7:
+        MessageBoxW(dlg, Tr(S_MSG_CRYPT), APP_DISPLAY, MB_ICONWARNING);
+        return TRUE;
     case WM_COMMAND:
         switch (LOWORD(wp)) {
         case IDC_S_TYPE:
@@ -288,13 +303,18 @@ static INT_PTR CALLBACK SourceDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 MessageBoxW(dlg, Tr(S_MSG_NAME_URL), APP_DISPLAY, MB_ICONWARNING);
                 return TRUE;
             }
+            std::wstring user = GetTextRaw(dlg, IDC_S_USER), pass = GetTextRaw(dlg, IDC_S_PASS);
+            if (s->cryptFailed && (url != s->url || !user.empty() || !pass.empty()))
+                s->cryptFailed = false;   // new credentials entered: store them, drop the old blobs
             s->name = name;
             s->url = url;
             s->type = (SourceType)std::max(0, ComboGet(dlg, IDC_S_TYPE));
             s->theme = (Theme)std::max(0, ComboGet(dlg, IDC_S_THEME));
             s->interval = GetInt(dlg, IDC_S_INTERVAL, 300, 10, 86400);
-            s->user = GetText(dlg, IDC_S_USER);
-            s->password = GetText(dlg, IDC_S_PASS);
+            if (!s->cryptFailed) {
+                s->user = user;
+                s->password = pass;
+            }
             s->rtspTcp = Checked(dlg, IDC_S_TCP);
             s->recursive = Checked(dlg, IDC_S_RECURSIVE);
             if (NeedsVlc(s->type) && !VlcFind(s_workSet.vlcPath).found)
@@ -505,12 +525,7 @@ static void FillList(HWND dlg, int selectSource = -1)
             ListView_SetItemText(lv, idx, 2, (LPWSTR)ThemeName(s.theme));
             std::wstring iv = s.type == SourceType::Image ? Fmt(L"%d s", s.interval) : std::wstring(L"–");
             ListView_SetItemText(lv, idx, 3, &iv[0]);
-            std::wstring url = s.url;
-            if (s.type == SourceType::Rtsp) {
-                // never show credentials embedded in a URL
-                size_t at = url.find(L'@'), sch = url.find(L"://");
-                if (at != std::wstring::npos && sch != std::wstring::npos && at > sch) url = url.substr(0, sch + 3) + L"***@" + url.substr(at + 1);
-            }
+            std::wstring url = MaskUrl(s.url);   // never show credentials embedded in a URL
             ListView_SetItemText(lv, idx, 4, &url[0]);
             ListView_SetItemText(lv, idx, 5, (LPWSTR)s.operatorName.c_str());
             ListView_SetCheckState(lv, idx, s.enabled);

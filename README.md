@@ -90,6 +90,7 @@ Built-in sources cannot be edited or removed, only enabled or disabled. *Edit…
   operators' terms of use. Webcam portals that use a player page with short-lived stream links (feratel, panomax,
   livespotting, earthcam, …) and YouTube streams cannot be used.
 - Captions are drawn below the picture; nothing is drawn on top of a running video.
+- While Windows has switched the display off (power plan), streams, videos and image downloads are paused.
 - When a tile switches, the previous picture stays until the next one is ready, so tiles do not go black while a
   webcam image loads or a stream connects. Still images are cross-faded; videos and streams cannot be faded and
   switch directly.

@@ -6,6 +6,7 @@
 #include "vlc.h"
 #include "image.h"
 #include <thread>
+#include <memory>
 #include <mutex>
 #include <deque>
 #include <condition_variable>
@@ -38,6 +39,8 @@ struct RtSource {
 
 struct Tile {
     HWND hwnd = nullptr;
+    // copy of 'serial' that download threads can read: an outdated request is skipped before it starts
+    std::shared_ptr<std::atomic<UINT>> liveSerial = std::make_shared<std::atomic<UINT>>(0u);
     int index = 0;              // global tile index (0 = first tile of the first monitor)
     int rs = -1;                // index into g_rs
     DWORD shownAt = 0, switchAt = 0, retryPickAt = 0;
@@ -107,6 +110,11 @@ static POINT g_startCursor{};
 static DWORD g_startTick = 0;
 static HHOOK g_hookMouse = nullptr, g_hookKbd = nullptr;
 static bool g_switching = true;      // rotate sources (more sources than tiles)
+static bool g_displayOff = false;    // display switched off by the power plan: streams paused
+static HPOWERNOTIFY g_powerNotify = nullptr;
+// GUID_CONSOLE_DISPLAY_STATE (defined here to avoid depending on the import library)
+static const GUID kGuidConsoleDisplayState =
+    { 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } };
 
 // ---------------------------------------------------------------------------
 // VLC player reaper: libvlc_media_player_stop() may block, so it never runs on the UI thread.
@@ -143,7 +151,8 @@ static void ReaperThread()
 static void Reap(libvlc_media_player_t* mp, HWND wnd)
 {
     if (!g_reaperStarted) {
-        std::thread(ReaperThread).detach();
+        // several threads: one slow stop (e.g. RTSP teardown to a dead camera) must not hold up the others
+        for (int i = 0; i < 3; ++i) std::thread(ReaperThread).detach();
         g_reaperStarted = true;
     }
     std::lock_guard<std::mutex> lk(g_reapMutex);
@@ -326,6 +335,7 @@ static void FadeTimer(Tile* t)
 static void ReleaseContent(Tile* t)
 {
     ++t->serial;               // invalidates pending image downloads
+    t->liveSerial->store(t->serial);
     t->fetching = false;
     if (t->bmp) { DeleteObject(t->bmp); t->bmp = nullptr; }
     t->bw = t->bh = 0;
@@ -356,11 +366,16 @@ static void StartFetch(Tile* t)
     std::wstring url = r.src->url, etag = t->bmp ? t->etag : L"", lm = t->bmp ? t->lastMod : L"";
     UINT serial = t->serial;
     HWND hwnd = t->hwnd;
+    std::shared_ptr<std::atomic<UINT>> live = t->liveSerial;
     t->fetching = true;
     if (!t->bmp && !t->fromBmp) SetStatus(t, S_LOADING);
-    Log(L"Fetch %s", url.c_str());
-    std::thread([url, etag, lm, w, h, serial, hwnd] {
+    Log(L"Fetch %s", MaskUrl(url).c_str());
+    std::thread([url, etag, lm, w, h, serial, hwnd, live] {
         WaitForSingleObject(g_fetchSem, INFINITE);
+        if (live->load() != serial) {          // tile moved on while waiting for a free slot
+            ReleaseSemaphore(g_fetchSem, 1, nullptr);
+            return;
+        }
         ImageResult* res = new ImageResult(FetchImage(url, etag, lm, w, h));
         ReleaseSemaphore(g_fetchSem, 1, nullptr);
         if (!PostMessageW(hwnd, WM_APP_IMAGE, serial, (LPARAM)res)) {
@@ -403,7 +418,7 @@ static void OnImage(Tile* t, UINT serial, ImageResult* res)
         if (t->bmp && (t->fromBmp || t->oldMp)) ContentReady(t, true);
         InvalidateRect(t->hwnd, nullptr, FALSE);
     } else {
-        Log(L"Image error %s: %s", r.src->url.c_str(), res->error.c_str());
+        Log(L"Image error %s: %s", MaskUrl(r.src->url).c_str(), res->error.c_str());
         ++t->failCount;
         if (!t->bmp) {
             if (t->failCount >= 2) { delete res; FailSource(t, L"image"); return; }
@@ -441,7 +456,7 @@ static bool StartVideo(Tile* t)
         Log(L"Play file %s", f.c_str());
     } else {
         media = g_vlc.libvlc_media_new_location(g_vlcInstance, ToUtf8(s->url).c_str());
-        Log(L"Play stream %s", s->type == SourceType::Rtsp ? L"(rtsp)" : s->url.c_str());
+        Log(L"Play stream %s", s->type == SourceType::Rtsp ? L"(rtsp)" : MaskUrl(s->url).c_str());
     }
     if (!media) return false;
     if (s->type != SourceType::Local) {
@@ -462,6 +477,11 @@ static bool StartVideo(Tile* t)
     // the previous image or shows the source name with "Connecting..."
     t->video = CreateWindowExW(0, kVideoClass, L"", WS_CHILD | WS_DISABLED | WS_CLIPSIBLINGS,
                                rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, t->hwnd, nullptr, g_hInst, nullptr);
+    if (!t->video) {   // without a window VLC would open its own top-level window
+        Log(L"CreateWindow for video failed (%lu)", GetLastError());
+        g_vlc.libvlc_media_release(media);
+        return false;
+    }
     t->mp = g_vlc.libvlc_media_player_new(g_vlcInstance);
     if (!t->mp) {
         g_vlc.libvlc_media_release(media);
@@ -533,8 +553,9 @@ static void ShowSource(Tile* t, int idx)
 static void AssignNext(Tile* t)
 {
     int idx = PickNext(t);
-    if (idx == t->rs && idx >= 0 && g_rs[idx].src->type == SourceType::Image && t->bmp) {
-        // nothing else to show - keep the image and just extend the time
+    if (idx == t->rs && idx >= 0 && g_rs[idx].src->type != SourceType::Local &&
+        (t->bmp || (t->mp && t->videoShown))) {
+        // nothing else to show - keep the image / running stream and just extend the time
         t->switchAt = GetTickCount() + (DWORD)g_settings.switchSec * 1000;
         return;
     }
@@ -655,9 +676,56 @@ static void TickVideo(Tile* t, DWORD now)
     }
 }
 
+// Display switched off (power plan) or on again: stop all streams and downloads while nobody can
+// see them, and resume when the display comes back. Still images stay in memory.
+static void SetDisplayOff(bool off)
+{
+    if (off == g_displayOff || g_quitting) return;
+    g_displayOff = off;
+    DWORD now = GetTickCount();
+    Log(off ? L"Display off - pausing streams" : L"Display on - resuming streams");
+    for (Tile* t : g_tiles) {
+        if (off) {
+            EndHold(t);
+            if (t->mp || t->video) {
+                ReleaseContent(t);              // stops and releases the player, keeps t->rs
+                t->status = S_CONNECTING;
+            } else {
+                ++t->serial;                    // ignore a download that is still running
+                t->liveSerial->store(t->serial);
+                t->fetching = false;
+            }
+            continue;
+        }
+        if (t->rs < 0) { t->retryPickAt = now; continue; }
+        if (g_rs[t->rs].src->type == SourceType::Image) {
+            t->nextFetch = now;                 // refresh the image at once, the old one stays until then
+            t->switchAt = now + (DWORD)g_settings.switchSec * 1000;
+        } else {
+            ShowSource(t, t->rs);               // restart the stream / local video
+        }
+        InvalidateRect(t->hwnd, nullptr, FALSE);
+    }
+}
+
 static void Tick()
 {
     DWORD now = GetTickCount();
+    if (g_saverMode && !g_quitting) {
+        // fallback to the mouse hook (it can fail or be removed by Windows when the UI thread stalls)
+        POINT pt;
+        if (GetCursorPos(&pt)) {
+            if (now - g_startTick < 1000) g_startCursor = pt;
+            else {
+                int dx = pt.x - g_startCursor.x, dy = pt.y - g_startCursor.y;
+                if (dx * dx + dy * dy > 12 * 12) { QuitSaver(); return; }
+            }
+        }
+    }
+    if (g_displayOff) {
+        if (g_notice && (int)(now - g_noticeUntil) >= 0) { DestroyWindow(g_notice); g_notice = nullptr; }
+        return;
+    }
     static DWORD lastSecond = 0;
     bool second = now - lastSecond >= 1000;
     if (second) lastSecond = now;
@@ -902,9 +970,10 @@ static LRESULT CALLBACK TileProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         else { ImageResult* r = (ImageResult*)lp; if (r->bmp) DeleteObject(r->bmp); delete r; }
         return 0;
     case WM_SIZE:
-        if (t && t->video) {
+        if (t && (t->video || t->oldVideo)) {
             RECT rc = ContentRect(t);
-            MoveWindow(t->video, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, TRUE);
+            if (t->video) MoveWindow(t->video, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, TRUE);
+            if (t->oldVideo) MoveWindow(t->oldVideo, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, TRUE);
         }
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
@@ -991,8 +1060,20 @@ static LRESULT CALLBACK MonitorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         delete sr;
         return 0;
     }
+    case WM_POWERBROADCAST:
+        if (wp == PBT_POWERSETTINGCHANGE && lp) {
+            const POWERBROADCAST_SETTING* ps = (const POWERBROADCAST_SETTING*)lp;
+            if (IsEqualGUID(ps->PowerSetting, kGuidConsoleDisplayState) && ps->DataLength >= sizeof(DWORD)) {
+                DWORD state = *(const DWORD*)ps->Data;   // 0 = off, 1 = on, 2 = dimmed
+                SetDisplayOff(state == 0);
+            }
+            return TRUE;
+        }
+        break;
     case WM_SYSCOMMAND:
-        if ((wp & 0xFFF0) == SC_SCREENSAVE || (wp & 0xFFF0) == SC_MONITORPOWER) return 0;
+        // Only suppress a second screen saver start. SC_MONITORPOWER must reach DefWindowProc,
+        // otherwise Windows cannot switch the display off after the power plan's timeout.
+        if ((wp & 0xFFF0) == SC_SCREENSAVE) return 0;
         break;
     case WM_KEYDOWN:
         if (!g_saverMode && wp == VK_ESCAPE) { g_quitting = true; TerminateProcess(GetCurrentProcess(), 0); }
@@ -1296,9 +1377,13 @@ int RunSaver(bool windowed)
         GetCursorPos(&g_startCursor);
         g_startTick = GetTickCount();
         g_hookMouse = SetWindowsHookExW(WH_MOUSE_LL, MouseHook, g_hInst, 0);
+        if (!g_hookMouse) Log(L"Mouse hook failed (%lu)", GetLastError());
         g_hookKbd = SetWindowsHookExW(WH_KEYBOARD_LL, KeyboardHook, g_hInst, 0);
+        if (!g_hookKbd) Log(L"Keyboard hook failed (%lu)", GetLastError());
     }
     SetTimer(g_mainHwnd, 1, 200, nullptr);
+    // display on/off notifications (Windows 8 and later), used to pause the streams
+    g_powerNotify = RegisterPowerSettingNotification(g_mainHwnd, &kGuidConsoleDisplayState, DEVICE_NOTIFY_WINDOW_HANDLE);
     Log(L"%u monitor(s), layout %d, %d usable source(s), VLC %s", (unsigned)g_monitors.size(), layout, usable,
         g_vlcInfo.loaded ? g_vlcInfo.version.c_str() : L"not loaded");
 

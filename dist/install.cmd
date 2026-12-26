@@ -5,6 +5,8 @@ rem Installs VideoWallScreenSaver.scr for all users (%SystemRoot%\System32) and 
 rem for the current user. Administrator rights are requested for the copy only.
 setlocal EnableExtensions
 set "NAME=VideoWallScreenSaver"
+rem Own path for the elevation request (read by PowerShell from the environment: safe with any characters)
+set "SELF=%~f0"
 set "SRC=%~dp0%NAME%.scr"
 if not exist "%SRC%" if exist "%~dp0x64\%NAME%.scr" set "SRC=%~dp0x64\%NAME%.scr"
 
@@ -34,7 +36,7 @@ if not errorlevel 1 (
     goto :verify
 )
 echo Administrator rights are needed to copy the screen saver to %SystemRoot%\System32.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $p = Start-Process -FilePath $env:ComSpec -ArgumentList '/c','call','\"%~f0\"','/elevated' -Verb RunAs -Wait -PassThru; exit $p.ExitCode } catch { exit 1223 }" >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $p = Start-Process -FilePath $env:ComSpec -ArgumentList '/c','call',('\"' + $env:SELF + '\"'),'/elevated' -Verb RunAs -Wait -PassThru; exit $p.ExitCode } catch { exit 1223 }" >nul 2>&1
 
 :verify
 rem Check the result instead of relying on exit codes.
@@ -98,7 +100,7 @@ rem use, and the Windows dialog would show the old version and save old choices.
 rem Returns 1 if they are still open.
 rem ---------------------------------------------------------------------------
 :closeopen
-set "PSFIND=$n = $env:NAME + '.scr'; function GetOpen { Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $n -or ($_.Name -eq 'rundll32.exe' -and $_.CommandLine -match 'desk\.cpl.*(screensaver|,1\s*$)') } }"
+set "PSFIND=$n = $env:NAME + '.scr'; $sid = (Get-Process -Id $PID).SessionId; function GetOpen { Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and ($_.Name -eq $n -or ($_.Name -eq 'rundll32.exe' -and $_.CommandLine -match 'desk\.cpl.*(screensaver|,1\s*$)')) } }"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "%PSFIND%; $p = @(GetOpen); if ($p.Count -eq 0) { exit 0 }; 'Still open:'; $p | ForEach-Object { if ($_.Name -eq 'rundll32.exe') { '  - Windows screen saver settings' } else { '  - ' + $env:NAME } } | Select-Object -Unique; exit 10" 2>nul
 if not "%errorlevel%"=="10" exit /b 0
 choice /c YN /m "Close and continue"

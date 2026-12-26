@@ -188,8 +188,10 @@ bool VlcLoad(const std::wstring& manualPath)
                            "--no-snapshot-preview", "--no-osd" };
     g_vlcInstance = g_vlc.libvlc_new((int)(sizeof(args) / sizeof(args[0])), args);
     if (!g_vlcInstance) {
-        Log(L"libvlc_new with options failed, retrying without options");
-        g_vlcInstance = g_vlc.libvlc_new(0, nullptr);
+        // never retry without --no-disable-screensaver: VLC would then keep the display on
+        Log(L"libvlc_new with options failed, retrying with the essential option only");
+        const char* minimal[] = { "--no-disable-screensaver" };
+        g_vlcInstance = g_vlc.libvlc_new(1, minimal);
     }
     if (!g_vlcInstance) {
         g_vlcInfo.error = L"libvlc_new failed";

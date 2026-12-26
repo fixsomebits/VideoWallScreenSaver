@@ -22,7 +22,7 @@
 
 #define APP_NAME     L"VideoWallScreenSaver"              // file, folder and data names
 #define APP_DISPLAY  L"FixSomeBits VideoWallScreenSaver"  // shown by Windows and in dialogs
-#define APP_VERSION  L"1.5.4"
+#define APP_VERSION  L"1.5.5"
 #define APP_URL      L"https://github.com/fixsomebits/VideoWallScreenSaver"
 #define APP_URL_SHORT L"github.com/fixsomebits/VideoWallScreenSaver"
 #define VLC_URL      L"https://www.videolan.org/vlc/"
@@ -59,6 +59,10 @@ struct Source {
     bool builtin = false;
     std::wstring user;     // RTSP
     std::wstring password; // RTSP, plain text in memory only (DPAPI on disk)
+    // stored credentials that could not be decrypted (other PC / reset password): kept as they are
+    // on save, so that they are not overwritten with the masked or empty values
+    bool cryptFailed = false;
+    std::wstring encUrl, encUser, encPass, maskedUrl;
     bool rtspTcp = true;
     bool recursive = true; // local folder
     std::wstring operatorName;
@@ -102,6 +106,7 @@ extern std::vector<Source> g_sources;
 std::wstring AppDataDir();
 void LoadConfig();
 void SaveConfig();
+std::wstring MaskUrl(const std::wstring& url);   // hides user:password@ in any URL
 const BuiltinSource* BuiltinCatalog(int* count);
 
 // log.cpp

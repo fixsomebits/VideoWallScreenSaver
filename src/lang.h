@@ -70,6 +70,7 @@
                         L"Built-in sources cannot be removed – please disable them instead.") \
     X(S_MSG_DELETE,     L"Quelle „%s“ entfernen?",                L"Remove source \"%s\"?") \
     X(S_MSG_NEED_VLC,   L"Für diese Quelle wird VLC benötigt, VLC wurde aber nicht gefunden.", L"This source needs VLC, but VLC was not found.") \
+    X(S_MSG_CRYPT,      L"Die gespeicherten Zugangsdaten dieser Quelle konnten nicht entschlüsselt werden (anderer Benutzer oder PC?). Bitte Adresse, Benutzer und Passwort neu eingeben.", L"The stored credentials of this source could not be decrypted (other user or PC?). Please enter the address, user and password again.") \
     X(S_MSG_NAME_URL,   L"Bitte Name und Adresse bzw. Pfad angeben.", L"Please enter a name and an address or path.") \
     X(S_COPY_SUFFIX,    L" (Kopie)",                              L" (copy)") \
     X(S_SRC_TITLE_ADD,  L"Quelle hinzufügen",                     L"Add source") \

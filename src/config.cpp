@@ -108,6 +108,16 @@ void Log(const wchar_t* fmt, ...)
 // ---------------------------------------------------------------------------
 static const wchar_t kEntropy[] = L"VideoWallScreenSaver/credentials";
 
+std::wstring MaskUrl(const std::wstring& url)
+{
+    size_t sch = url.find(L"://");
+    if (sch == std::wstring::npos) return url;
+    size_t hostEnd = url.find_first_of(L"/?#", sch + 3);
+    size_t at = url.rfind(L'@', hostEnd == std::wstring::npos ? std::wstring::npos : hostEnd);
+    if (at == std::wstring::npos || at < sch + 3) return url;
+    return url.substr(0, sch + 3) + L"***@" + url.substr(at + 1);
+}
+
 static std::wstring Protect(const std::wstring& plain)
 {
     if (plain.empty()) return L"";
@@ -214,7 +224,7 @@ void LoadConfig()
         g_sources.push_back(s);
     }
 
-    int n = IniGetInt(L"Custom", L"Count", 0);
+    int n = Clamp(IniGetInt(L"Custom", L"Count", 0), 0, 1000);
     for (int i = 0; i < n; ++i) {
         std::wstring sec = L"Custom" + std::to_wstring(i);
         Source s;
@@ -225,6 +235,7 @@ void LoadConfig()
         if (!enc.empty()) {
             std::wstring u = Unprotect(enc);
             if (!u.empty()) s.url = u;
+            else { s.cryptFailed = true; s.encUrl = enc; s.maskedUrl = s.url; }
         }
         if (s.name.empty() || s.url.empty()) continue;
         s.region = R_CUSTOM;
@@ -234,8 +245,15 @@ void LoadConfig()
         s.enabled = IniGetInt(sec.c_str(), L"Enabled", 1) != 0;
         s.rtspTcp = IniGetInt(sec.c_str(), L"RtspTcp", 1) != 0;
         s.recursive = IniGetInt(sec.c_str(), L"Recursive", 1) != 0;
-        s.user = Unprotect(IniGet(sec.c_str(), L"User"));
-        s.password = Unprotect(IniGet(sec.c_str(), L"Password"));
+        std::wstring eu = IniGet(sec.c_str(), L"User"), ep = IniGet(sec.c_str(), L"Password");
+        s.user = Unprotect(eu);
+        s.password = Unprotect(ep);
+        if ((!eu.empty() && s.user.empty()) || (!ep.empty() && s.password.empty())) s.cryptFailed = true;
+        if (s.cryptFailed) {
+            s.encUser = eu;
+            s.encPass = ep;
+            if (s.maskedUrl.empty()) s.maskedUrl = s.url;
+        }
         g_sources.push_back(s);
     }
 }
@@ -273,15 +291,21 @@ void SaveConfig()
         if (s.builtin) continue;
         std::wstring sec = L"Custom" + std::to_wstring(idx++);
         IniSet(sec.c_str(), L"Name", s.name);
-        // An RTSP URL with embedded credentials (rtsp://user:pass@host/...) is stored encrypted only.
-        size_t at = s.url.find(L'@'), sch = s.url.find(L"://");
-        bool secret = s.type == SourceType::Rtsp && at != std::wstring::npos && sch != std::wstring::npos && at > sch;
-        std::wstring enc = secret ? Protect(s.url) : L"";
-        if (secret && !enc.empty()) {
-            IniSet(sec.c_str(), L"Url", s.url.substr(0, sch + 3) + L"***@" + s.url.substr(at + 1));
-            IniSet(sec.c_str(), L"UrlProtected", enc);
+        if (s.cryptFailed) {
+            // undecryptable credentials: write the stored values back unchanged
+            IniSet(sec.c_str(), L"Url", s.maskedUrl.empty() ? s.url : s.maskedUrl);
+            if (!s.encUrl.empty()) IniSet(sec.c_str(), L"UrlProtected", s.encUrl);
         } else {
-            IniSet(sec.c_str(), L"Url", s.url);
+            // A URL with embedded credentials (scheme://user:pass@host/...) is stored encrypted only.
+            std::wstring masked = MaskUrl(s.url);
+            bool secret = masked != s.url;
+            std::wstring enc = secret ? Protect(s.url) : L"";
+            if (secret && !enc.empty()) {
+                IniSet(sec.c_str(), L"Url", masked);
+                IniSet(sec.c_str(), L"UrlProtected", enc);
+            } else {
+                IniSet(sec.c_str(), L"Url", s.url);
+            }
         }
         IniSetInt(sec.c_str(), L"Type", (int)s.type);
         IniSetInt(sec.c_str(), L"Theme", (int)s.theme);
@@ -289,8 +313,8 @@ void SaveConfig()
         IniSetInt(sec.c_str(), L"Enabled", s.enabled);
         IniSetInt(sec.c_str(), L"RtspTcp", s.rtspTcp);
         IniSetInt(sec.c_str(), L"Recursive", s.recursive);
-        IniSet(sec.c_str(), L"User", Protect(s.user));
-        IniSet(sec.c_str(), L"Password", Protect(s.password));
+        IniSet(sec.c_str(), L"User", s.cryptFailed ? s.encUser : Protect(s.user));
+        IniSet(sec.c_str(), L"Password", s.cryptFailed ? s.encPass : Protect(s.password));
     }
     IniSetInt(L"Custom", L"Count", idx);
 }
